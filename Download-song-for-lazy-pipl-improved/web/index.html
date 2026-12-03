@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Download Song For Lazy Pipl</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <script>
+    document.documentElement.classList.add('is-loading');
+  </script>
+  <div class="app-bg" aria-hidden="true">
+    <div class="app-bg-image"></div>
+    <div class="app-bg-gradient"></div>
+    <div class="app-bg-blobs">
+      <span class="blob blob-a"></span>
+      <span class="blob blob-b"></span>
+      <span class="blob blob-c"></span>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <header class="app-header">
+      <section class="glass-card panel header-panel" data-glass data-blur="16" data-depth="10" data-strength="72" data-cab="2" data-radius="24">
+        <div class="lg-overlay-bg"></div>
+        <div class="lg-filter-layer"><div class="glass-box"></div></div>
+        <div class="panel-content header-content">
+          <div class="header-title-wrap">
+            <p class="eyebrow">Desktop Downloader</p>
+            <h1 class="app-title">Download Song For Lazy Pipl</h1>
+            <p class="app-subtitle">Импорт, скачивание и контроль треков в одном окне</p>
+          </div>
+          <div class="header-status-wrap">
+            <div class="status-badge" id="statusBadge" data-status="idle" aria-live="polite">
+              <span class="status-dot"></span>
+              <span class="status-text" id="statusText">Готово</span>
+            </div>
+            <div class="header-meta">
+              <span class="meta-pill" id="countsPill">Треки: 0</span>
+            </div>
+          </div>
+        </div>
+      </section>
+      <div class="toast-host" id="toastHost" aria-live="polite" aria-atomic="true"></div>
+    </header>
+
+    <main class="app-main">
+      <div class="column column-left">
+        <section class="glass-card panel" data-glass data-blur="18" data-depth="12" data-strength="90" data-cab="2" data-radius="24">
+          <div class="lg-overlay-bg"></div>
+          <div class="lg-filter-layer"><div class="glass-box"></div></div>
+          <div class="panel-content">
+            <div class="panel-head">
+              <div>
+                <p class="panel-eyebrow">Источник</p>
+                <h2 class="panel-title">Добавить треки</h2>
+              </div>
+              <div class="tabs" role="tablist" aria-label="Способ добавления треков">
+                <button class="tab is-active" id="tabFileBtn" type="button" role="tab" aria-selected="true" aria-controls="tabFile">Файл</button>
+                <button class="tab" id="tabYandexBtn" type="button" role="tab" aria-selected="false" aria-controls="tabYandex">Яндекс Музыка</button>
+              </div>
+            </div>
+
+            <div class="tab-pane" id="tabFile" role="tabpanel" aria-labelledby="tabFileBtn">
+              <div class="field-row">
+                <label class="field-label" for="inputPath">Путь к файлу со списком</label>
+                <div class="input-row">
+                  <input id="inputPath" class="text-input" type="text" spellcheck="false" autocomplete="off" placeholder="C:\path\to\tracks.txt">
+                  <button class="btn btn-secondary" id="pickInputBtn" type="button">Выбрать</button>
+                  <button class="btn btn-primary" id="loadFileBtn" type="button">Загрузить</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="tab-pane" id="tabYandex" role="tabpanel" aria-labelledby="tabYandexBtn" hidden>
+              <div class="field-row">
+                <label class="field-label" for="yandexInput">Ссылка на плейлист или HTML с iframe</label>
+                <textarea id="yandexInput" class="text-input textarea-input" spellcheck="false" placeholder="https://music.yandex.ru/playlists/... или <iframe src=&quot;...&quot;></iframe>"></textarea>
+              </div>
+              <div class="button-row">
+                <button class="btn btn-secondary" id="pasteYandexBtn" type="button">Вставить</button>
+                <button class="btn btn-primary" id="importYandexBtn" type="button">Импортировать</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="glass-card panel" data-glass data-blur="18" data-depth="12" data-strength="90" data-cab="2" data-radius="24">
+          <div class="lg-overlay-bg"></div>
+          <div class="lg-filter-layer"><div class="glass-box"></div></div>
+          <div class="panel-content">
+            <div class="panel-head">
+              <div>
+                <p class="panel-eyebrow">Управление</p>
+                <h2 class="panel-title">Скачивание</h2>
+              </div>
+              <p class="panel-hint">Папка и параметры</p>
+            </div>
+
+            <div class="field-row">
+              <label class="field-label" for="outputPath">Папка сохранения</label>
+              <div class="input-row">
+                <input id="outputPath" class="text-input" type="text" spellcheck="false" autocomplete="off" placeholder="C:\Downloads\Music">
+                <button class="btn btn-secondary" id="pickOutputBtn" type="button">Выбрать</button>
+                <button class="btn btn-ghost" id="openOutputBtn" type="button">Открыть</button>
+              </div>
+            </div>
+
+            <div class="options-grid">
+              <label class="check-field" for="skipExisting">
+                <input id="skipExisting" type="checkbox" checked>
+                <span class="check-ui" aria-hidden="true"></span>
+                <span class="check-label">Пропускать существующие</span>
+              </label>
+
+              <label class="number-field" for="timeoutInput">
+                <span>Таймаут, с</span>
+                <input id="timeoutInput" class="text-input number-input" type="number" min="1" max="600" step="1" value="15">
+              </label>
+
+              <label class="number-field" for="retriesInput">
+                <span>Повторы</span>
+                <input id="retriesInput" class="text-input number-input" type="number" min="0" max="20" step="1" value="2">
+              </label>
+            </div>
+
+            <div class="button-row actions-row">
+              <button class="btn btn-primary" id="startBtn" type="button">Скачать все</button>
+              <button class="btn btn-danger" id="stopBtn" type="button">Стоп</button>
+              <button class="btn btn-ghost" id="clearAllBtn" type="button">Очистить</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="column column-right">
+        <section class="glass-card panel panel-tracks" data-glass data-blur="18" data-depth="12" data-strength="90" data-cab="2" data-radius="24">
+          <div class="lg-overlay-bg"></div>
+          <div class="lg-filter-layer"><div class="glass-box"></div></div>
+          <div class="panel-content panel-content-fill">
+            <div class="panel-head">
+              <div>
+                <p class="panel-eyebrow">Очередь</p>
+                <h2 class="panel-title">Треки</h2>
+              </div>
+              <div class="panel-head-right">
+                <span class="count-badge" id="tracksCount">0</span>
+              </div>
+            </div>
+            <div class="tracks-shell">
+              <div class="tracks-header" aria-hidden="true">
+                <span class="tracks-col tracks-col-index">#</span>
+                <span class="tracks-col tracks-col-name">Название</span>
+                <span class="tracks-col tracks-col-duration">Длительность</span>
+              </div>
+              <div class="tracks-list" id="tracksList" role="list" aria-label="Список треков">
+                <div class="empty-state" id="tracksEmpty">Список треков пуст</div>
+              </div>
+              <div class="tracks-note" id="tracksNote" hidden></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="glass-card panel panel-log" data-glass data-blur="18" data-depth="12" data-strength="90" data-cab="2" data-radius="24">
+          <div class="lg-overlay-bg"></div>
+          <div class="lg-filter-layer"><div class="glass-box"></div></div>
+          <div class="panel-content panel-content-fill">
+            <div class="panel-head">
+              <div>
+                <p class="panel-eyebrow">События</p>
+                <h2 class="panel-title">Лог</h2>
+              </div>
+              <div class="button-row compact-row">
+                <button class="btn btn-secondary btn-small" id="copyLogBtn" type="button">Копировать</button>
+                <button class="btn btn-ghost btn-small" id="clearLogBtn" type="button">Очистить</button>
+              </div>
+            </div>
+            <div class="log-shell">
+              <pre class="log-output" id="logOutput" tabindex="0" aria-label="Лог выполнения"></pre>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="app-footer">
+      <section class="glass-card panel footer-panel" data-glass data-blur="14" data-depth="10" data-strength="70" data-cab="2" data-radius="20">
+        <div class="lg-overlay-bg"></div>
+        <div class="lg-filter-layer"><div class="glass-box"></div></div>
+        <div class="panel-content footer-content">
+          <div class="progress-meta">
+            <span class="progress-label" id="progressLabel">Ожидание</span>
+            <span class="progress-percent" id="progressPercent">0%</span>
+          </div>
+          <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-labelledby="progressLabel">
+            <div class="progress-fill" id="progressFill"></div>
+          </div>
+        </div>
+      </section>
+    </footer>
+  </div>
+
+  <script src="qwebchannel.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

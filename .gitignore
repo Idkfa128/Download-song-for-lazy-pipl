@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# PyInstaller
+build/
+dist/
+*.log
+
+# Release binaries live in GitHub Releases, not in git
+*.exe
+
+# Local temp/error dumps
+err*.txt

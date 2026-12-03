@@ -1,5 +1,6 @@
 import csv
 import json
+import math
 import os
 import queue
 import re
@@ -351,10 +352,31 @@ class Downloader:
         self.session = requests.Session()
         self.session.headers.update({"User-Agent": DEFAULT_USER_AGENT})
         self.sites = [
-            {"name": "HitMotop", "search_base_url": "https://rus.hitmotop.com/search?q={query}",
-             "download_selector": ".song-link > a[href]"},
-            {"name": "Zvukofon", "search_base_url": "https://muz.zvukofon.com/music/{query}",
-             "download_selector": ".topcharts__item-info-btn_download"},
+            {
+                "name": "HitMotop",
+                "search_base_url": "https://rus.hitmotop.com/search?q={query}",
+                "download_selectors": [".song-link > a[href]", "a.track-download[href]", "a[href*='/get/music/']"],
+            },
+            {
+                "name": "Zvukofon",
+                "search_base_url": "https://muz.zvukofon.com/music/{query}",
+                "download_selectors": [".topcharts__item-info-btn_download", "a.download[href]", "a[href*='download']"],
+            },
+            {
+                "name": "Drivemusic",
+                "search_base_url": "https://drivemusic.me/search?q={query}",
+                "download_selectors": ["a.music-download[href]", "a[href*='/download/']", ".song-item a[href$='.mp3']"],
+            },
+            {
+                "name": "Muzofond",
+                "search_base_url": "https://muzofond.fm/search/{query}",
+                "download_selectors": ["a.download[href]", "a[href*='/download/']", ".play-btn[href]"],
+            },
+            {
+                "name": "SoundPool",
+                "search_base_url": "https://soundpool.me/search?q={query}",
+                "download_selectors": ["a.download[href]", "a[href*='download']", "a[href$='.mp3']"],
+            },
         ]
 
     def _check_cancel(self):
@@ -397,12 +419,26 @@ class Downloader:
             try:
                 resp = self._request(url)
                 soup = BeautifulSoup(resp.text, "html.parser")
-                links = soup.select(site["download_selector"])
-                if not links:
-                    last_error = f"Не найдено: {name}"
-                    continue
-                href = (links[0].get("href") or "").strip()
+                selectors = site.get("download_selectors") or [site.get("download_selector", "")]
+                href = ""
+                for sel in selectors:
+                    if not sel:
+                        continue
+                    links = soup.select(sel)
+                    if links:
+                        href = (links[0].get("href") or "").strip()
+                        if href:
+                            break
                 if not href:
+                    # generic fallback: any obvious audio/download link
+                    for a in soup.select("a[href]"):
+                        h = (a.get("href") or "").strip()
+                        hl = h.lower()
+                        if any(k in hl for k in [".mp3", "download", "/get/", "/file/"]):
+                            href = h
+                            break
+                if not href:
+                    last_error = f"Не найдено: {name}"
                     continue
                 download_url = urljoin(resp.url, href)
                 self.log(f"  [{name}] Скачивание...")
@@ -440,23 +476,25 @@ class Downloader:
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("blue")
 
-ACCENT = "#22c55e"
-ACCENT_HOVER = "#16a34a"
-DANGER = "#ef4444"
-DANGER_HOVER = "#dc2626"
-SURFACE = "#111827"
-SURFACE2 = "#0b1220"
-CARD = "#182235"
-MUTED = "#94a3b8"
-TEXT = "#e5e7eb"
+# iOS-inspired dark palette
+ACCENT = "#30d158"       # iOS green
+ACCENT_HOVER = "#28b84c"
+DANGER = "#ff453a"       # iOS red
+DANGER_HOVER = "#e03b31"
+SURFACE = "#1c1c1e"      # iOS secondary bg
+SURFACE2 = "#000000"     # iOS primary bg
+CARD = "#1c1c1e"         # iOS card
+CARD_ALT = "#2c2c2e"
+MUTED = "#8e8e93"        # iOS secondary label
+TEXT = "#ffffff"
 
 
 class SplashScreen(ctk.CTkToplevel):
     def __init__(self, master):
         super().__init__(master)
         self.overrideredirect(True)
-        self.configure(fg_color=SURFACE2)
-        w, h = 520, 300
+        self.configure(fg_color="#050508")
+        w, h = 560, 340
         sw = self.winfo_screenwidth()
         sh = self.winfo_screenheight()
         x = (sw - w) // 2
@@ -464,17 +502,27 @@ class SplashScreen(ctk.CTkToplevel):
         self.geometry(f"{w}x{h}+{x}+{y}")
         self.attributes("-alpha", 0.0)
 
-        self.card = ctk.CTkFrame(self, corner_radius=20, fg_color=CARD, border_width=1, border_color="#243247")
-        self.card.pack(fill="both", expand=True, padx=12, pady=12)
+        self.bg_canvas = tk.Canvas(self, bg="#050508", highlightthickness=0, bd=0)
+        self.bg_canvas.place(x=0, y=0, relwidth=1, relheight=1)
+        self._bg_phase = 0.0
+        self._draw_splash_bg()
 
-        ctk.CTkLabel(self.card, text="🎵", font=ctk.CTkFont(size=42)).pack(pady=(34, 6))
-        ctk.CTkLabel(self.card, text=APP_TITLE, font=ctk.CTkFont(size=24, weight="bold"), text_color=TEXT).pack()
-        ctk.CTkLabel(self.card, text="Подготовка интерфейса...", font=ctk.CTkFont(size=13), text_color=MUTED).pack(pady=(6, 18))
+        self.card = ctk.CTkFrame(self, corner_radius=28, fg_color="#121218", border_width=1, border_color="#5a5a66")
+        self.card.place(relx=0.5, rely=0.5, anchor="center", relwidth=0.88, relheight=0.78)
+        self.card_canvas = tk.Canvas(self.card, bg="#121218", highlightthickness=0, bd=0)
+        self.card_canvas.place(x=2, y=2, relwidth=1, relheight=1, width=-4, height=-4)
+        self.card_canvas.bind("<Configure>", lambda e: self._draw_splash_bg())
+        inner = ctk.CTkFrame(self.card, fg_color="transparent")
+        inner.place(relx=0, rely=0, relwidth=1, relheight=1)
 
-        self.bar = ctk.CTkProgressBar(self.card, width=360, height=12, corner_radius=8)
+        ctk.CTkLabel(inner, text="??", font=ctk.CTkFont(size=46)).pack(pady=(38, 6))
+        ctk.CTkLabel(inner, text=APP_TITLE, font=ctk.CTkFont(size=26, weight="bold"), text_color=TEXT).pack()
+        ctk.CTkLabel(inner, text="Liquid glass interface loading...", font=ctk.CTkFont(size=13), text_color="#b0b0b8").pack(pady=(6, 20))
+
+        self.bar = ctk.CTkProgressBar(inner, width=360, height=12, corner_radius=8, progress_color="#0a84ff")
         self.bar.pack(pady=(0, 10))
         self.bar.set(0)
-        self.status = ctk.CTkLabel(self.card, text="Загрузка модулей", font=ctk.CTkFont(size=12), text_color=MUTED)
+        self.status = ctk.CTkLabel(inner, text="Loading modules", font=ctk.CTkFont(size=12), text_color=MUTED)
         self.status.pack()
 
         self._dots = 0
@@ -492,17 +540,18 @@ class SplashScreen(ctk.CTkToplevel):
 
     def _animate(self):
         self._dots = (self._dots + 1) % 4
-        self.status.configure(text="Загрузка модулей" + "." * self._dots)
+        self.status.configure(text="Loading modules" + "." * self._dots)
         self._progress = min(1.0, self._progress + 0.035)
         self.bar.set(self._progress)
-        # subtle pulse by changing border color
         self._pulse += 1
-        glow = 36 + (self._pulse % 20)
-        self.card.configure(border_color=f"#24{glow:02x}47")
+        self._bg_phase = getattr(self, "_bg_phase", 0.0) + 0.08
+        glow = 70 + (self._pulse % 30)
+        self.card.configure(border_color=f"#6a{glow:02x}d4")
+        self._draw_splash_bg()
         if self._progress < 1.0:
             self.after(60, self._animate)
         else:
-            self.status.configure(text="Готово!")
+            self.status.configure(text="Ready!")
             self.after(250, self._fade_out)
 
     def _fade_out(self):
@@ -513,6 +562,32 @@ class SplashScreen(ctk.CTkToplevel):
         else:
             self.destroy()
 
+    def _draw_splash_bg(self):
+        for canv, is_card in [(getattr(self, "bg_canvas", None), False), (getattr(self, "card_canvas", None), True)]:
+            if canv is None:
+                continue
+            try:
+                w = max(50, canv.winfo_width())
+                h = max(50, canv.winfo_height())
+            except Exception:
+                continue
+            canv.delete("all")
+            base = "#121218" if is_card else "#050508"
+            canv.create_rectangle(0, 0, w, h, fill=base, outline="")
+            ph = getattr(self, "_bg_phase", 0.0)
+            blobs = [
+                (w*0.3 + 20*math.sin(ph), h*0.35, 180 if not is_card else 140, "#0a84ff"),
+                (w*0.75, h*0.3 + 15*math.cos(ph*0.8), 160 if not is_card else 120, "#7c5cff"),
+                (w*0.5, h*0.75, 140 if not is_card else 100, "#22c55e"),
+            ]
+            for cx, cy, rad, col in blobs:
+                for sc, st in [(1.3, "gray12"), (0.9, "gray25"), (0.55, "gray50")]:
+                    rr = rad * sc
+                    canv.create_oval(cx-rr, cy-rr*0.65, cx+rr, cy+rr*0.65, fill=col, outline="", stipple=st)
+            if is_card:
+                canv.create_rectangle(0, 0, w, 2, fill="#ffffff", outline="", stipple="gray50")
+                canv.create_rectangle(1, 1, w-1, h-1, outline="#666674", width=1)
+
 
 class App(ctk.CTk):
     def __init__(self):
@@ -520,7 +595,7 @@ class App(ctk.CTk):
         self.title(APP_TITLE)
         self.geometry("1180x780")
         self.minsize(1020, 680)
-        self.configure(fg_color=SURFACE2)
+        self.configure(fg_color="#07070b")
 
         self.input_path = tk.StringVar()
         self.output_path = tk.StringVar(value=os.path.join(os.getcwd(), "downloads"))
@@ -528,7 +603,7 @@ class App(ctk.CTk):
         self.skip_existing = tk.BooleanVar(value=True)
         self.timeout_var = tk.IntVar(value=15)
         self.retries_var = tk.IntVar(value=2)
-        self.status_var = tk.StringVar(value="Готов к работе")
+        self.status_var = tk.StringVar(value="????? ? ??????")
 
         self._queue: queue.Queue = queue.Queue()
         self._worker: Optional[threading.Thread] = None
@@ -536,9 +611,15 @@ class App(ctk.CTk):
         self._total = self._done = self._ok = self._fail = 0
         self._songs: list[Song] = []
 
+        self._glass_cards = []
+        self._glass_mouse = {"x": 0.5, "y": 0.3}
+        self._glass_phase = 0.0
+        self._glass_running = False
         self._build_ui()
         self.after(100, self._poll_queue)
         self._animate_status()
+        self.after(200, self._draw_glass)
+        self.after(250, self._tick_glass_cards)
         self._target_progress = 0.0
         self._display_progress = 0.0
         self._toast_job = None
@@ -549,23 +630,37 @@ class App(ctk.CTk):
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
     def _build_ui(self):
+        # Window background liquid glass
+        self._bg_canvas = tk.Canvas(self, bg="#07070b", highlightthickness=0, bd=0)
+        self._bg_canvas.place(x=0, y=0, relwidth=1, relheight=1)
+        self._bg_phase = 0.0
+        self.bind("<Configure>", self._on_window_resize, add="+")
+        self.after(80, self._draw_window_bg)
+
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(2, weight=1)
 
         header = ctk.CTkFrame(self, fg_color="transparent")
         header.grid(row=0, column=0, sticky="ew", padx=18, pady=(16, 8))
         header.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(header, text=APP_TITLE, font=ctk.CTkFont(size=28, weight="bold"), text_color=TEXT).grid(row=0, column=0, sticky="w")
-        ctk.CTkLabel(header, text="Импорт из Яндекс Музыки • файлы • скачивание • standalone EXE", font=ctk.CTkFont(size=13), text_color=MUTED).grid(row=1, column=0, sticky="w", pady=(2,0))
-        self.badge = ctk.CTkLabel(header, text="● READY", font=ctk.CTkFont(size=12, weight="bold"), text_color=ACCENT, fg_color="#052e16", corner_radius=20, padx=12, pady=6)
-        self.badge.grid(row=0, column=1, rowspan=2, sticky="e")
+
+        self.glass = tk.Canvas(header, height=96, bg="#07070b", highlightthickness=0, bd=0)
+        self.glass.grid(row=0, column=0, sticky="ew")
+        self.glass.bind("<Configure>", lambda e: self._draw_glass())
+        self.bind("<Motion>", self._on_mouse_move, add="+")
+        overlay = ctk.CTkFrame(header, fg_color="transparent")
+        overlay.place(relx=0, rely=0, relwidth=1, relheight=1)
+        overlay.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(overlay, text=APP_TITLE, font=ctk.CTkFont(size=28, weight="bold"), text_color=TEXT).grid(row=0, column=0, sticky="w")
+        ctk.CTkLabel(overlay, text="Импорт из Яндекс Музыки • файлы • несколько источников • standalone EXE", font=ctk.CTkFont(size=13), text_color=MUTED).grid(row=1, column=0, sticky="w", pady=(2,0))
+        self.badge = ctk.CTkLabel(overlay, text="● READY", font=ctk.CTkFont(size=12, weight="bold"), text_color=ACCENT, fg_color="#0a2e16", corner_radius=20, padx=14, pady=7)
+        self.badge.grid(row=0, column=1, rowspan=2, sticky="e", padx=(12,0))
 
         top = ctk.CTkFrame(self, fg_color="transparent")
         top.grid(row=1, column=0, sticky="ew", padx=18, pady=(0, 10))
         top.grid_columnconfigure((0,1), weight=1)
 
-        src = ctk.CTkFrame(top, corner_radius=18, fg_color=CARD, border_width=1, border_color="#243247")
-        src.grid(row=0, column=0, sticky="nsew", padx=(0,8))
+        _src_outer, src = self._make_glass_card(top, row=0, column=0, sticky="nsew", padx=(0,8))
         src.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(src, text="Источники", font=ctk.CTkFont(size=16, weight="bold"), text_color=TEXT).grid(row=0, column=0, sticky="w", padx=16, pady=(14,8))
 
@@ -575,7 +670,7 @@ class App(ctk.CTk):
         fr.grid_columnconfigure(0, weight=1)
         ctk.CTkEntry(fr, textvariable=self.input_path, height=38, corner_radius=10).grid(row=0, column=0, sticky="ew")
         ctk.CTkButton(fr, text="Обзор", width=90, height=38, corner_radius=10, command=self._pick_input).grid(row=0, column=1, padx=(8,0))
-        ctk.CTkButton(fr, text="Загрузить", width=110, height=38, corner_radius=10, fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#052e16", command=self.load_file).grid(row=0, column=2, padx=(8,0))
+        ctk.CTkButton(fr, text="Загрузить", width=110, height=38, corner_radius=10, fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#001a08", command=self.load_file).grid(row=0, column=2, padx=(8,0))
 
         ctk.CTkLabel(src, text="Яндекс Музыка: ссылка или iframe HTML", font=ctk.CTkFont(size=12), text_color=MUTED).grid(row=3, column=0, sticky="w", padx=16)
         yr = ctk.CTkFrame(src, fg_color="transparent")
@@ -584,11 +679,10 @@ class App(ctk.CTk):
         self.yandex_entry = ctk.CTkEntry(yr, textvariable=self.yandex_input, height=38, corner_radius=10, placeholder_text="Вставьте ссылку или <iframe ...>")
         self.yandex_entry.grid(row=0, column=0, sticky="ew")
         ctk.CTkButton(yr, text="Вставить", width=90, height=38, corner_radius=10, command=self._paste_yandex).grid(row=0, column=1, padx=(8,0))
-        ctk.CTkButton(yr, text="Импортировать", width=130, height=38, corner_radius=10, fg_color="#3b82f6", hover_color="#2563eb", command=self.import_yandex).grid(row=0, column=2, padx=(8,0))
-        ctk.CTkLabel(src, text="Поддержка публичных плейлистов, включая lk... ссылки", font=ctk.CTkFont(size=11), text_color="#64748b").grid(row=5, column=0, sticky="w", padx=16, pady=(0,14))
+        ctk.CTkButton(yr, text="Импортировать", width=130, height=38, corner_radius=10, fg_color="#0a84ff", hover_color="#0071e3", command=self.import_yandex).grid(row=0, column=2, padx=(8,0))
+        ctk.CTkLabel(src, text="Поддержка публичных плейлистов, включая lk... ссылки", font=ctk.CTkFont(size=11), text_color="#8e8e93").grid(row=5, column=0, sticky="w", padx=16, pady=(0,14))
 
-        out = ctk.CTkFrame(top, corner_radius=18, fg_color=CARD, border_width=1, border_color="#243247")
-        out.grid(row=0, column=1, sticky="nsew", padx=(8,0))
+        _out_outer, out = self._make_glass_card(top, row=0, column=1, sticky="nsew", padx=(8,0))
         out.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(out, text="Скачивание", font=ctk.CTkFont(size=16, weight="bold"), text_color=TEXT).grid(row=0, column=0, sticky="w", padx=16, pady=(14,8))
 
@@ -610,12 +704,12 @@ class App(ctk.CTk):
 
         actions = ctk.CTkFrame(out, fg_color="transparent")
         actions.grid(row=4, column=0, sticky="ew", padx=16, pady=(10,16))
-        self.start_btn = ctk.CTkButton(actions, text="▶ Скачать все", height=40, corner_radius=12, fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#052e16", font=ctk.CTkFont(weight="bold"), command=self.start)
+        self.start_btn = ctk.CTkButton(actions, text="▶ Скачать все", height=40, corner_radius=14, fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#001a08", font=ctk.CTkFont(weight="bold"), command=self.start)
         self.start_btn.pack(side="left")
-        self.stop_btn = ctk.CTkButton(actions, text="■ Стоп", height=40, corner_radius=12, fg_color=DANGER, hover_color=DANGER_HOVER, command=self.stop, state="disabled")
+        self.stop_btn = ctk.CTkButton(actions, text="■ Стоп", height=40, corner_radius=14, fg_color=DANGER, hover_color=DANGER_HOVER, command=self.stop, state="disabled")
         self.stop_btn.pack(side="left", padx=(8,0))
-        ctk.CTkButton(actions, text="Копировать лог", height=40, corner_radius=12, command=self._copy_log).pack(side="left", padx=(8,0))
-        ctk.CTkButton(actions, text="Очистить", height=40, corner_radius=12, fg_color="#334155", hover_color="#475569", command=self._clear_songs).pack(side="left", padx=(8,0))
+        ctk.CTkButton(actions, text="?????????? ???", height=40, corner_radius=14, fg_color="#2a2a32", hover_color="#3a3a44", command=self._copy_log).pack(side="left", padx=(8,0))
+        ctk.CTkButton(actions, text="Очистить", height=40, corner_radius=14, fg_color="#2c2c2e", hover_color="#3a3a3c", command=self._clear_songs).pack(side="left", padx=(8,0))
 
         main = ctk.CTkFrame(self, fg_color="transparent")
         main.grid(row=2, column=0, sticky="nsew", padx=18, pady=(0,16))
@@ -627,7 +721,7 @@ class App(ctk.CTk):
         status_row.grid_columnconfigure(0, weight=1)
         self.status_label = ctk.CTkLabel(status_row, textvariable=self.status_var, text_color=MUTED, font=ctk.CTkFont(size=12))
         self.status_label.grid(row=0, column=0, sticky="w")
-        self.count_label = ctk.CTkLabel(status_row, text="Треков: 0", text_color=MUTED, font=ctk.CTkFont(size=12))
+        self.count_label = ctk.CTkLabel(status_row, text="??????: 0", text_color=MUTED, font=ctk.CTkFont(size=12))
         self.count_label.grid(row=0, column=1, sticky="e")
 
         self.progress = ctk.CTkProgressBar(main, height=14, corner_radius=8)
@@ -640,8 +734,7 @@ class App(ctk.CTk):
         bottom.grid_columnconfigure(1, weight=2)
         bottom.grid_rowconfigure(0, weight=1)
 
-        table_card = ctk.CTkFrame(bottom, corner_radius=18, fg_color=CARD, border_width=1, border_color="#243247")
-        table_card.grid(row=0, column=0, sticky="nsew", padx=(0,8))
+        _table_outer, table_card = self._make_glass_card(bottom, row=0, column=0, sticky="nsew", padx=(0,8))
         table_card.grid_rowconfigure(1, weight=1)
         table_card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(table_card, text="Треки / Результаты", font=ctk.CTkFont(size=15, weight="bold"), text_color=TEXT).grid(row=0, column=0, sticky="w", padx=14, pady=(12,6))
@@ -656,8 +749,8 @@ class App(ctk.CTk):
             style.theme_use("clam")
         except Exception:
             pass
-        style.configure("Dark.Treeview", background="#0f172a", fieldbackground="#0f172a", foreground=TEXT, rowheight=30, borderwidth=0)
-        style.configure("Dark.Treeview.Heading", background="#111827", foreground=MUTED, font=("Segoe UI Semibold", 10))
+        style.configure("Dark.Treeview", background="#1c1c1e", fieldbackground="#1c1c1e", foreground=TEXT, rowheight=30, borderwidth=0)
+        style.configure("Dark.Treeview.Heading", background="#2c2c2e", foreground=MUTED, font=("Segoe UI Semibold", 10))
         style.map("Dark.Treeview", background=[("selected", "#2563eb")], foreground=[("selected", "white")])
         cols = ("status", "track", "source", "message")
         self.tree = ttk.Treeview(table_wrap, columns=cols, show="headings", style="Dark.Treeview")
@@ -669,8 +762,7 @@ class App(ctk.CTk):
         self.tree.grid(row=0, column=0, sticky="nsew")
         tscroll.grid(row=0, column=1, sticky="ns")
 
-        log_card = ctk.CTkFrame(bottom, corner_radius=18, fg_color=CARD, border_width=1, border_color="#243247")
-        log_card.grid(row=0, column=1, sticky="nsew", padx=(8,0))
+        _log_outer, log_card = self._make_glass_card(bottom, row=0, column=1, sticky="nsew", padx=(8,0))
         log_card.grid_rowconfigure(2, weight=1)
         log_card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(log_card, text="Лог", font=ctk.CTkFont(size=15, weight="bold"), text_color=TEXT).grid(row=0, column=0, sticky="w", padx=14, pady=(12,6))
@@ -678,10 +770,10 @@ class App(ctk.CTk):
         lbar.grid(row=1, column=0, sticky="ew", padx=12)
         ctk.CTkButton(lbar, text="Копировать", width=100, height=30, command=self._copy_log).pack(side="left")
         ctk.CTkButton(lbar, text="Выделить всё", width=100, height=30, command=self._select_all_log).pack(side="left", padx=(6,0))
-        ctk.CTkButton(lbar, text="Очистить", width=90, height=30, fg_color="#334155", hover_color="#475569", command=self._clear_log).pack(side="left", padx=(6,0))
+        ctk.CTkButton(lbar, text="Очистить", width=90, height=30, fg_color="#2c2c2e", hover_color="#3a3a3c", command=self._clear_log).pack(side="left", padx=(6,0))
 
         self.log_text = tk.Text(log_card, wrap="word", bg="#0f172a", fg=TEXT, insertbackground=TEXT,
-                                relief="flat", bd=0, font=("Consolas", 10), padx=10, pady=10)
+                            relief="flat", bd=0, font=("Consolas", 10), padx=10, pady=10)
         self.log_text.grid(row=2, column=0, sticky="nsew", padx=12, pady=(8,12))
         self.log_text.bind("<Key>", self._on_log_key)
         self.log_text.bind("<Control-a>", lambda e: (self._select_all_log(), "break")[1])
@@ -692,12 +784,12 @@ class App(ctk.CTk):
         self._log_menu.add_command(label="Копировать весь лог", command=self._copy_log)
         self.log_text.bind("<Button-3>", self._show_log_menu)
 
-    # ----------------------- animations/helpers -----------------------
+        # ----------------------- animations/helpers -----------------------
         self._target_progress = 0.0
         self._display_progress = 0.0
         self._toast_job = None
         self._toast = ctk.CTkLabel(self, text="", font=ctk.CTkFont(size=12, weight="bold"),
-                                   text_color=TEXT, fg_color="#1d4ed8", corner_radius=12, padx=14, pady=8)
+                               text_color=TEXT, fg_color="#1d4ed8", corner_radius=12, padx=14, pady=8)
         self._toast.place_forget()
         self.after(30, self._smooth_progress_tick)
 
@@ -706,6 +798,200 @@ class App(ctk.CTk):
             cur = self.badge.cget("text_color")
             self.badge.configure(text_color="#86efac" if cur == ACCENT else ACCENT)
         self.after(500, self._animate_status)
+
+    def _on_window_resize(self, event=None):
+        try:
+            if event is not None and event.widget is self:
+                self._bg_canvas.place(x=0, y=0, relwidth=1, relheight=1)
+        except Exception:
+            pass
+
+    def _draw_window_bg(self):
+        c = getattr(self, "_bg_canvas", None)
+        if c is None:
+            return
+        try:
+            w = max(100, self.winfo_width())
+            h = max(100, self.winfo_height())
+        except Exception:
+            self.after(120, self._draw_window_bg)
+            return
+        c.delete("all")
+        # dark base with subtle vertical gradient
+        for i in range(16):
+            y0 = int(h * i / 16)
+            y1 = int(h * (i + 1) / 16) + 1
+            tt = i / 15
+            rv = int(7 + (1-tt)*8)
+            gv = int(7 + (1-tt)*10)
+            bv = int(11 + (1-tt)*16)
+            c.create_rectangle(0, y0, w, y1, fill=f"#{rv:02x}{gv:02x}{bv:02x}", outline="")
+        ph = getattr(self, "_bg_phase", 0.0)
+        mx = self._glass_mouse.get("x", 0.5)
+        my = self._glass_mouse.get("y", 0.5)
+        # ambient liquid blobs
+        blobs = [
+            (w*(0.18+0.04*math.sin(ph*0.4)), h*(0.18+0.03*math.cos(ph*0.3)), 320, "#0a84ff"),
+            (w*(0.82-0.03*math.cos(ph*0.35)), h*(0.22+0.04*math.sin(ph*0.25)), 280, "#7c5cff"),
+            (w*(0.5+0.05*math.sin(ph*0.2)), h*(0.82-0.03*math.cos(ph*0.3)), 300, "#22c55e"),
+            (w*mx, h*my, 240, "#38bdf8"),
+        ]
+        for cx, cy, rad, col in blobs:
+            for sc, st in [(1.5, "gray12"), (1.0, "gray12"), (0.6, "gray25")]:
+                rr = rad * sc
+                c.create_oval(cx-rr, cy-rr*0.7, cx+rr, cy+rr*0.7, fill=col, outline="", stipple=st)
+        # frosted veil
+        c.create_rectangle(0, 0, w, h, fill="#ffffff", outline="", stipple="gray12")
+        self._bg_phase = ph + 0.008
+        self.after(90, self._draw_window_bg)
+
+    def _on_mouse_move(self, event):
+        try:
+            x = self.winfo_pointerx() - self.winfo_rootx()
+            y = self.winfo_pointery() - self.winfo_rooty()
+            w = max(1, self.winfo_width())
+            h = max(1, self.winfo_height())
+            self._glass_mouse = {"x": min(1.0, max(0.0, x / w)), "y": min(1.0, max(0.0, y / h))}
+        except Exception:
+            pass
+
+    def _draw_glass(self):
+        c = getattr(self, "glass", None)
+        if c is None:
+            return
+        if not self._glass_running:
+            self._glass_running = True
+        try:
+            w = max(100, c.winfo_width())
+            h = max(60, c.winfo_height())
+            c.delete("all")
+            c.create_rectangle(0, 0, w, h, fill="#121214", outline="")
+            mx = self._glass_mouse.get("x", 0.5)
+            my = self._glass_mouse.get("y", 0.5)
+            ph = self._glass_phase
+            blobs = [
+                (mx * w, my * h * 0.5, 220, "#0a84ff", "#30d158"),
+                ((1-mx) * w * 0.8 + 40, h * (0.3 + 0.2*my), 180, "#5e5ce6", "#64d2ff"),
+                (w * (0.2 + 0.6*mx) + 30*math.sin(ph), h * 0.7, 160, "#30d158", "#0a84ff"),
+            ]
+            for cx, cy, r, col1, col2 in blobs:
+                for i in range(4):
+                    rr = r * (1 + i*0.28)
+                    color = col1 if i % 2 == 0 else col2
+                    stipple = "gray50" if i < 2 else "gray25"
+                    c.create_oval(cx-rr, cy-rr*0.55, cx+rr, cy+rr*0.55, fill=color, outline="", stipple=stipple)
+            c.create_line(0, 1, w, 1, fill="#3a3a3c")
+            c.create_line(0, h-1, w, h-1, fill="#2c2c2e")
+            sx = int((math.sin(ph*0.8) * 0.5 + 0.5) * w)
+            c.create_rectangle(sx-60, 0, sx+60, h, fill="#ffffff", outline="", stipple="gray12")
+        except Exception:
+            pass
+        self._glass_phase += 0.06
+        self.after(60, self._draw_glass)
+
+    def _make_glass_card(self, parent, **grid_kwargs):
+        """Create a liquid-glass card: outer frame + canvas bg + transparent content frame."""
+        outer = ctk.CTkFrame(parent, corner_radius=24, fg_color="#101014", border_width=1, border_color="#4a4a52")
+        if grid_kwargs:
+            outer.grid(**grid_kwargs)
+        outer.grid_rowconfigure(0, weight=1)
+        outer.grid_columnconfigure(0, weight=1)
+        canvas = tk.Canvas(outer, bg="#101014", highlightthickness=0, bd=0)
+        canvas.place(x=2, y=2, relwidth=1, relheight=1, width=-4, height=-4)
+        content = ctk.CTkFrame(outer, fg_color="transparent", corner_radius=24)
+        content.grid(row=0, column=0, sticky="nsew", padx=1, pady=1)
+        card = {"outer": outer, "canvas": canvas, "content": content, "phase": 0.0, "hover": 0.0, "hover_target": 0.0}
+        self._glass_cards.append(card)
+        def on_enter(e, c=card): c.__setitem__("hover_target", 1.0)
+        def on_leave(e, c=card): c.__setitem__("hover_target", 0.0)
+        for wdg in (outer, canvas, content):
+            wdg.bind("<Enter>", on_enter, add="+")
+            wdg.bind("<Leave>", on_leave, add="+")
+        canvas.bind("<Configure>", lambda e, c=card: self._draw_glass_card(c), add="+")
+        return outer, content
+
+    def _draw_glass_card(self, card):
+        c = card["canvas"]
+        try:
+            w = max(60, c.winfo_width())
+            h = max(60, c.winfo_height())
+        except Exception:
+            return
+        c.delete("all")
+        ph = card.get("phase", 0.0)
+        hover = card.get("hover", 0.0)
+        # local mouse
+        try:
+            rx = self.winfo_pointerx() - c.winfo_rootx()
+            ry = self.winfo_pointery() - c.winfo_rooty()
+            lmx = min(1.0, max(0.0, rx / max(1, w)))
+            lmy = min(1.0, max(0.0, ry / max(1, h)))
+        except Exception:
+            lmx, lmy = 0.5, 0.3
+
+        # base frosted gradient (simulated with horizontal bands)
+        for i in range(12):
+            y0 = int(h * i / 12)
+            y1 = int(h * (i + 1) / 12) + 1
+            t = i / 11
+            # top lighter, bottom darker, slight cool tint
+            r = int(22 + (1-t) * 18)
+            g = int(23 + (1-t) * 20)
+            b = int(30 + (1-t) * 28 - t*6)
+            col = f"#{r:02x}{g:02x}{b:02x}"
+            c.create_rectangle(0, y0, w, y1, fill=col, outline="")
+
+        # frosted noise/stipple overlay
+        for i in range(0, w, 24):
+            alpha_col = "#ffffff" if i % 48 == 0 else "#dcecff"
+            c.create_line(i, 0, i, h, fill=alpha_col, stipple="gray12")
+
+        # large ambient liquid blobs (behind)
+        intensity = 0.55 + 0.55 * hover
+        blobs = [
+            (lmx * w, lmy * h * 0.9, 220 * intensity, "#0a84ff"),
+            (w * (0.72 - 0.25*lmx) + 30*math.sin(ph*0.3), h * (0.28 + 0.25*lmy), 170 * intensity, "#7c5cff"),
+            (w * (0.25 + 0.35*math.sin(ph*0.22 + 1.0)), h * (0.72 - 0.18*lmy), 150 * intensity, "#22c55e"),
+            (w * (0.85 - 0.15*lmy), h * (0.75 + 0.1*math.sin(ph*0.4)), 110 * intensity, "#38bdf8"),
+        ]
+        for cx, cy, rad, col in blobs:
+            for k, (scale, stip) in enumerate([(1.35, "gray12"), (1.0, "gray25"), (0.62, "gray50")]):
+                rr = rad * scale
+                c.create_oval(cx-rr, cy-rr*0.62, cx+rr, cy+rr*0.62, fill=col, outline="", stipple=stip)
+
+        # lens highlight near cursor - gives "liquid" refraction feel
+        lx, ly = lmx * w, lmy * h
+        for k, (rxr, ryr, stip, fill) in enumerate([(90, 34, "gray25", "#ffffff"), (55, 20, "gray50", "#ffffff"), (28, 10, "gray75", "#eaf6ff")]):
+            c.create_oval(lx-rxr, ly-ryr, lx+rxr, ly+ryr, fill=fill, outline="", stipple=stip)
+
+        # top specular rim
+        c.create_rectangle(0, 0, w, 2, fill="#ffffff", outline="", stipple="gray50")
+        c.create_line(0, 2, w, 2, fill="#9ec5ff", stipple="gray25")
+        # bottom inner shadow
+        c.create_rectangle(0, h-3, w, h, fill="#000000", outline="", stipple="gray25")
+
+        # edge chromatic aberration hint
+        c.create_line(1, 10, 1, h-10, fill="#60a5fa", stipple="gray25")
+        c.create_line(w-2, 10, w-2, h-10, fill="#c084fc", stipple="gray25")
+
+        # animated shimmer sweep
+        sx = int((math.sin(ph*0.6 + lmx*1.8) * 0.5 + 0.5) * w)
+        for dx, stip in [(0, "gray25"), (-30, "gray12"), (30, "gray12")]:
+            x0 = sx + dx - 18
+            x1 = sx + dx + 18
+            c.create_rectangle(x0, 0, x1, h, fill="#ffffff", outline="", stipple=stip)
+
+        # subtle border ring
+        c.create_rectangle(1, 1, w-1, h-1, outline="#5a5a66", width=1)
+
+    def _tick_glass_cards(self):
+        for card in getattr(self, "_glass_cards", []):
+            target = card.get("hover_target", 0.0)
+            cur = card.get("hover", 0.0)
+            card["hover"] = cur + (target - cur) * 0.12
+            card["phase"] = card.get("phase", 0.0) + 0.035
+            self._draw_glass_card(card)
+        self.after(55, self._tick_glass_cards)
 
     def _set_badge(self, text, color, bg):
         self.badge.configure(text=text, text_color=color, fg_color=bg)

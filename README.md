@@ -3,6 +3,8 @@
 Десктоп-приложение для ленивого скачивания треков по списку или из плейлиста Яндекс Музыки.  
 Проект вырос из простого CLI-скрипта в полноценный GUI с импортом, логами, прогрессом и сборкой в standalone `.exe`.
 
+> **Новая версия:** современный liquid-glass интерфейс на PySide6 + QtWebEngine находится в [`Download-song-for-lazy-pipl-improved/`](Download-song-for-lazy-pipl-improved). Готовый `.exe` — в [Releases](https://github.com/Idkfa128/Download-song-for-lazy-pipl/releases).
+
 ## Возможности
 
 - **Современный GUI** (CustomTkinter, тёмная тема, сплеш-экран, плавные элементы интерфейса).
